@@ -151,20 +151,19 @@ router.put("/:id", async (req, res) => {
     }
   }
 
-  const book = await Book.findByIdAndUpdate(
-    req.params.id,
-    req.body,
-    {
-      new: true,
-      runValidators: true
-    }
-  ).populate("author");
+ const book = await Book.findById(req.params.id);
 
-  if (!book) {
-    return res.status(404).json({ error: "Book not found" });
-  }
+if (!book) {
+  return res.status(404).json({ error: "Book not found" });
+}
 
-  res.json(book);
+Object.assign(book, req.body);
+
+await book.save();
+
+await book.populate("author");
+
+res.json(book);
 });
 
 // DELETE /api/books/:id - Delete a book
