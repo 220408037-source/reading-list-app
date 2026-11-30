@@ -58,18 +58,23 @@ let books = [
 
 let nextId = 7;
 
+function copyBook(book) {
+  return { ...book };
+}
+
 function delay() {
   return new Promise(resolve => setTimeout(resolve, 100));
 }
 
 export async function getBooks() {
   await delay();
-  return [...books];
+ return books.map(copyBook);
 }
 
 export async function getBookById(id) {
   await delay();
-  return books.find(book => book.id === id) || null;
+  const book = books.find(book => book.id === id);
+ return book ? copyBook(book) : null;
 }
 
 export async function addBook(bookData) {
