@@ -105,3 +105,26 @@ The application handles invalid IDs, missing books, validation errors, duplicate
 ## Data Storage
 
 The application currently uses an in-memory data store. Book data resets when the backend server restarts.
+
+## API Usage Examples
+
+Get all books:
+GET /api/books
+
+Get a book by ID:
+GET /api/books/1
+
+Add a new book:
+POST /api/books
+
+Update a book:
+PUT /api/books/1
+
+Partially update a book:
+PATCH /api/books/1
+
+Delete a book:
+DELETE /api/books/1
+
+Get statistics:
+GET /api/stats
