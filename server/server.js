@@ -417,10 +417,13 @@ app.use((error, req, res, next) => {
       error: "Invalid JSON"
     });
   }
-
-  return res.status(500).json({
-    error: "Something went wrong"
-  });
+  
+return res.status(500).json({
+  error: "Internal Server Error",
+  message: process.env.NODE_ENV === "development"
+    ? error.message
+    : "Something went wrong"
+});
 });
 
 app.listen(PORT, () => {
