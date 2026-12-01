@@ -31,7 +31,7 @@ function App() {
   const [search, setSearch] = useState("");
   const [genre, setGenre] = useState("");
   const [read, setRead] = useState("");
-  const [sort, setSort] = useState("id");
+  const [sort, setSort] = useState("title");
   const [order, setOrder] = useState("asc");
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -39,7 +39,7 @@ function App() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
-  const limit = 50;
+  const limit = 5;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -361,8 +361,7 @@ function App() {
             </select>
 
             <select value={sort} onChange={event => setSort(event.target.value)}>
-              <option value="title">Title</option>
-              <option value="author">Author</option>
+              <option value="title">Title</option> 
               <option value="year">Year</option>
               <option value="rating">Rating</option>
             </select>
