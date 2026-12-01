@@ -56,8 +56,15 @@ if (genre && !allowedGenres.includes(genre)) {
   if (tag) filter.tags = tag.toLowerCase();
 
   if (search) {
-    filter.title = { $regex: search, $options: "i" };
-  }
+  const matchingAuthors = await Author.find({
+    name: { $regex: search, $options: "i" }
+  }).select("_id");
+
+  filter.$or = [
+    { title: { $regex: search, $options: "i" } },
+    { author: { $in: matchingAuthors.map(author => author._id) } }
+  ];
+}
 
   const allowedSortFields = ["title", "year", "rating", "createdAt"];
   if (!allowedSortFields.includes(sort)) {
