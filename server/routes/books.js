@@ -166,6 +166,40 @@ await book.populate("author");
 res.json(book);
 });
 
+// PATCH /api/books/:id - Partially update a book
+router.patch("/:id", async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ error: "Invalid book ID" });
+  }
+
+  if (req.body.author) {
+    if (!mongoose.isValidObjectId(req.body.author)) {
+      return res.status(400).json({ error: "Invalid author ID" });
+    }
+
+    const authorExists = await Author.exists({
+      _id: req.body.author
+    });
+
+    if (!authorExists) {
+      return res.status(400).json({ error: "Author does not exist" });
+    }
+  }
+
+  const book = await Book.findById(req.params.id);
+
+  if (!book) {
+    return res.status(404).json({ error: "Book not found" });
+  }
+
+  Object.assign(book, req.body);
+
+  await book.save();
+  await book.populate("author");
+
+  res.json(book);
+});
+
 // DELETE /api/books/:id - Delete a book
 router.delete("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
