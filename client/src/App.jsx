@@ -9,6 +9,8 @@ import {
   removeBook
 } from "./api/books";
 
+import { getAuthors } from "./api/authors";
+
 import "./App.css";
 
 const emptyForm = {
@@ -23,6 +25,7 @@ const emptyForm = {
 function App() {
   const [books, setBooks] = useState([]);
   const [stats, setStats] = useState(null);
+  const [authors, setAuthors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -46,7 +49,7 @@ function App() {
       setError("");
 
       const params = new URLSearchParams();
-      if (search.trim()) params.set("q", search.trim());
+      if (search.trim()) params.set("search", search.trim());
       if (genre) params.set("genre", genre);
       if (read !== "") params.set("read", read);
       params.set("sort", sort);
@@ -55,22 +58,21 @@ function App() {
       params.set("page", String(page));
 
       try {
-        const [bookData, statsData] = await Promise.all([
-          getBooks(`?${params.toString()}`, {
-            signal: controller.signal
-          }),
-          getStats({ signal: controller.signal })
-        ]);
+        const [bookData, statsData, authorsData] = await Promise.all([
+  getBooks(`?${params.toString()}`, {
+    signal: controller.signal
+  }),
+  getStats({ signal: controller.signal }),
+  getAuthors()
+]);
 
         if (controller.signal.aborted) return;
 
-        const items = Array.isArray(bookData)
-          ? bookData
-          : bookData.items || [];
-
+       const items = bookData.data || [];
         setBooks(items);
-        setTotalPages(bookData.totalPages || 1);
+       setTotalPages(bookData.pagination?.totalPages || 1);
         setStats(statsData);
+        setAuthors(authorsData);
       } catch (err) {
         if (err.name !== "AbortError") {
           setError(err.message);
@@ -129,7 +131,7 @@ function App() {
 
       // Refresh the list and statistics
       const params = new URLSearchParams({
-        ...(search.trim() ? { q: search.trim() } : {}),
+       ...(search.trim() ? { search: search.trim() } : {}),
         ...(genre ? { genre } : {}),
         ...(read !== "" ? { read } : {}),
         sort,
@@ -143,8 +145,8 @@ function App() {
         getStats()
       ]);
 
-      setBooks(Array.isArray(data) ? data : data.items || []);
-      setTotalPages(data.totalPages || 1);
+      setBooks(data.data || []);
+      setTotalPages(data.pagination?.totalPages || 1);
       setStats(newStats);
     } catch (err) {
       setError(err.message);
@@ -157,7 +159,7 @@ function App() {
     setEditingId(book.id);
     setForm({
       title: book.title,
-      author: book.author,
+     author: book.author?.id || book.author,
       year: book.year,
       genre: book.genre,
       read: book.read,
@@ -185,7 +187,7 @@ function App() {
         `?limit=${limit}&page=${page}&sort=${sort}&order=${order}`
       );
 
-      setBooks(Array.isArray(data) ? data : data.items || []);
+      setBooks(data.data || []);
       await refreshStats();
     } catch (err) {
       setError(err.message);
@@ -218,15 +220,15 @@ function App() {
           <section className="stats">
             <div className="stat-card">
               <span>Total Books</span>
-              <strong>{stats.total}</strong>
+              <strong>{stats.totalBooks}</strong>
             </div>
             <div className="stat-card">
               <span>Read</span>
-              <strong>{stats.read}</strong>
+              <strong>{stats.readBooks}</strong>
             </div>
             <div className="stat-card">
               <span>Unread</span>
-              <strong>{stats.unread}</strong>
+              <strong>{stats.unreadBooks}</strong>
             </div>
             <div className="stat-card">
               <span>Average Rating</span>
@@ -250,15 +252,19 @@ function App() {
                 maxLength={100}
               />
 
-              <input
-                name="author"
-                placeholder="Author"
-                value={form.author}
-                onChange={updateForm}
-                required
-                minLength={1}
-                maxLength={100}
-              />
+             <select
+  name="author"
+  value={form.author}
+  onChange={updateForm}
+  required
+>
+  <option value="">Select an author</option>
+  {authors.map(author => (
+    <option key={author.id} value={author.id}>
+      {author.name}
+    </option>
+  ))}
+</select>
 
               <input
                 name="year"
@@ -385,7 +391,7 @@ function App() {
                   </div>
 
                   <h3>{book.title}</h3>
-                  <p className="author">{book.author}</p>
+                  <p className="author">{book.author?.name || "Unknown author"}</p>
                   <p>Published: {book.year}</p>
                   <p>Rating: {book.rating ?? "Not rated"}</p>
 
