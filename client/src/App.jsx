@@ -10,7 +10,6 @@ import {
 } from "./api/books";
 
 import { getAuthors } from "./api/authors";
-
 import "./App.css";
 
 const emptyForm = {
@@ -19,88 +18,104 @@ const emptyForm = {
   year: new Date().getFullYear(),
   genre: "fiction",
   read: false,
-  rating: null
+  rating: null,
+  tags: ""
 };
+
+const LIMIT = 5;
 
 function App() {
   const [books, setBooks] = useState([]);
   const [stats, setStats] = useState(null);
   const [authors, setAuthors] = useState([]);
+
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
   const [search, setSearch] = useState("");
   const [genre, setGenre] = useState("");
   const [read, setRead] = useState("");
+  const [tag, setTag] = useState("");
+
   const [sort, setSort] = useState("title");
   const [order, setOrder] = useState("asc");
+
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
-  const [saving, setSaving] = useState(false);
 
-  const limit = 5;
+  function buildParams(currentPage = page) {
+    const params = new URLSearchParams();
+
+    if (search.trim()) params.set("search", search.trim());
+    if (genre) params.set("genre", genre);
+    if (read !== "") params.set("read", read);
+    if (tag.trim()) params.set("tag", tag.trim().toLowerCase());
+
+    params.set("sort", sort);
+    params.set("order", order);
+    params.set("limit", String(LIMIT));
+    params.set("page", String(currentPage));
+
+    return params;
+  }
+
+  async function loadData(signal) {
+    setLoading(true);
+    setError("");
+
+    try {
+      const params = buildParams();
+
+      const [bookData, statsData, authorsData] = await Promise.all([
+        getBooks(`?${params.toString()}`, { signal }),
+        getStats({ signal }),
+        getAuthors()
+      ]);
+
+      if (signal?.aborted) return;
+
+      setBooks(bookData.data || []);
+      setTotalPages(bookData.pagination?.totalPages || 1);
+      setStats(statsData);
+      setAuthors(authorsData);
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        setError(err.message);
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
 
-    async function loadData() {
-      setLoading(true);
-      setError("");
-
-      const params = new URLSearchParams();
-      if (search.trim()) params.set("search", search.trim());
-      if (genre) params.set("genre", genre);
-      if (read !== "") params.set("read", read);
-      params.set("sort", sort);
-      params.set("order", order);
-      params.set("limit", String(limit));
-      params.set("page", String(page));
-
-      try {
-        const [bookData, statsData, authorsData] = await Promise.all([
-  getBooks(`?${params.toString()}`, {
-    signal: controller.signal
-  }),
-  getStats({ signal: controller.signal }),
-  getAuthors()
-]);
-
-        if (controller.signal.aborted) return;
-
-       const items = bookData.data || [];
-        setBooks(items);
-       setTotalPages(bookData.pagination?.totalPages || 1);
-        setStats(statsData);
-        setAuthors(authorsData);
-      } catch (err) {
-        if (err.name !== "AbortError") {
-          setError(err.message);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadData();
+    loadData(controller.signal);
 
     return () => controller.abort();
-  }, [search, genre, read, sort, order, page]);
+  }, [search, genre, read, tag, sort, order, page]);
 
   function updateForm(event) {
     const { name, value, type, checked } = event.target;
 
     setForm(previous => ({
       ...previous,
-      [name]: type === "checkbox"
-        ? checked
-        : name === "year"
-          ? Number(value)
-          : name === "rating"
-            ? value === "" ? null : Number(value)
-            : value
+      [name]:
+        type === "checkbox"
+          ? checked
+          : name === "year"
+            ? Number(value)
+            : name === "rating"
+              ? value === ""
+                ? null
+                : Number(value)
+              : value
     }));
   }
 
@@ -115,30 +130,31 @@ function App() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+
     setSaving(true);
     setError("");
 
+    const bookData = {
+      ...form,
+      tags: form.tags
+        .split(",")
+        .map(item => item.trim().toLowerCase())
+        .filter(Boolean)
+        .slice(0, 5)
+    };
+
     try {
       if (editingId !== null) {
-        await updateBook(editingId, form);
+        await updateBook(editingId, bookData);
       } else {
-        await createBook(form);
+        await createBook(bookData);
       }
 
       setForm(emptyForm);
       setEditingId(null);
       setPage(1);
 
-      // Refresh the list and statistics
-      const params = new URLSearchParams({
-       ...(search.trim() ? { search: search.trim() } : {}),
-        ...(genre ? { genre } : {}),
-        ...(read !== "" ? { read } : {}),
-        sort,
-        order,
-        limit: String(limit),
-        page: "1"
-      });
+      const params = buildParams(1);
 
       const [data, newStats] = await Promise.all([
         getBooks(`?${params.toString()}`),
@@ -157,13 +173,15 @@ function App() {
 
   function startEdit(book) {
     setEditingId(book.id);
+
     setForm({
       title: book.title,
-     author: book.author?.id || book.author,
+      author: book.author?.id || book.author,
       year: book.year,
       genre: book.genre,
       read: book.read,
-      rating: book.rating
+      rating: book.rating,
+      tags: Array.isArray(book.tags) ? book.tags.join(", ") : ""
     });
 
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -183,12 +201,7 @@ function App() {
         rating: book.read ? null : book.rating
       });
 
-      const data = await getBooks(
-        `?limit=${limit}&page=${page}&sort=${sort}&order=${order}`
-      );
-
-      setBooks(data.data || []);
-      await refreshStats();
+      await loadData();
     } catch (err) {
       setError(err.message);
     }
@@ -201,11 +214,32 @@ function App() {
 
     try {
       await removeBook(id);
-      setBooks(previous => previous.filter(book => book.id !== id));
-      await refreshStats();
+
+      const params = buildParams();
+      const [data, newStats] = await Promise.all([
+        getBooks(`?${params.toString()}`),
+        getStats()
+      ]);
+
+      if (
+        data.data.length === 0 &&
+        page > 1
+      ) {
+        setPage(current => current - 1);
+      } else {
+        setBooks(data.data || []);
+        setTotalPages(data.pagination?.totalPages || 1);
+      }
+
+      setStats(newStats);
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  function resetPageAndSet(setter, value) {
+    setter(value);
+    setPage(1);
   }
 
   return (
@@ -222,14 +256,17 @@ function App() {
               <span>Total Books</span>
               <strong>{stats.totalBooks}</strong>
             </div>
+
             <div className="stat-card">
               <span>Read</span>
               <strong>{stats.readBooks}</strong>
             </div>
+
             <div className="stat-card">
               <span>Unread</span>
               <strong>{stats.unreadBooks}</strong>
             </div>
+
             <div className="stat-card">
               <span>Average Rating</span>
               <strong>{stats.averageRating ?? "—"}</strong>
@@ -238,7 +275,9 @@ function App() {
         )}
 
         <section className="form-card">
-          <h2>{editingId !== null ? "Edit Book" : "Add New Book"}</h2>
+          <h2>
+            {editingId !== null ? "Edit Book" : "Add New Book"}
+          </h2>
 
           <form onSubmit={handleSubmit}>
             <div className="form-grid">
@@ -252,19 +291,20 @@ function App() {
                 maxLength={100}
               />
 
-             <select
-  name="author"
-  value={form.author}
-  onChange={updateForm}
-  required
->
-  <option value="">Select an author</option>
-  {authors.map(author => (
-    <option key={author.id} value={author.id}>
-      {author.name}
-    </option>
-  ))}
-</select>
+              <select
+                name="author"
+                value={form.author}
+                onChange={updateForm}
+                required
+              >
+                <option value="">Select an author</option>
+
+                {authors.map(author => (
+                  <option key={author.id} value={author.id}>
+                    {author.name}
+                  </option>
+                ))}
+              </select>
 
               <input
                 name="year"
@@ -281,10 +321,26 @@ function App() {
                 value={form.genre}
                 onChange={updateForm}
               >
-                {["fiction", "non-fiction", "science", "history", "fantasy", "other"].map(item => (
-                  <option key={item} value={item}>{item}</option>
+                {[
+                  "fiction",
+                  "non-fiction",
+                  "science",
+                  "history",
+                  "fantasy",
+                  "other"
+                ].map(item => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
                 ))}
               </select>
+
+              <input
+                name="tags"
+                placeholder="Tags (comma separated, max 5)"
+                value={form.tags}
+                onChange={updateForm}
+              />
             </div>
 
             <label className="checkbox">
@@ -299,6 +355,7 @@ function App() {
 
             <label className="field-label">
               Rating
+
               <select
                 name="rating"
                 value={form.rating ?? ""}
@@ -306,6 +363,7 @@ function App() {
                 disabled={!form.read}
               >
                 <option value="">No rating</option>
+
                 {[1, 2, 3, 4, 5].map(number => (
                   <option key={number} value={number}>
                     {number} / 5
@@ -316,11 +374,19 @@ function App() {
 
             <div className="form-actions">
               <button type="submit" disabled={saving}>
-                {saving ? "Saving..." : editingId !== null ? "Update Book" : "Add Book"}
+                {saving
+                  ? "Saving..."
+                  : editingId !== null
+                    ? "Update Book"
+                    : "Add Book"}
               </button>
 
               {editingId !== null && (
-                <button type="button" className="secondary" onClick={cancelEdit}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={cancelEdit}
+                >
                   Cancel
                 </button>
               )}
@@ -335,38 +401,70 @@ function App() {
             <input
               placeholder="Search title or author..."
               value={search}
-              onChange={event => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
+              onChange={event =>
+                resetPageAndSet(setSearch, event.target.value)
+              }
             />
 
-            <select value={genre} onChange={event => {
-              setGenre(event.target.value);
-              setPage(1);
-            }}>
+            <select
+              value={genre}
+              onChange={event =>
+                resetPageAndSet(setGenre, event.target.value)
+              }
+            >
               <option value="">All genres</option>
-              {["fiction", "non-fiction", "science", "history", "fantasy", "other"].map(item => (
-                <option key={item} value={item}>{item}</option>
+
+              {[
+                "fiction",
+                "non-fiction",
+                "science",
+                "history",
+                "fantasy",
+                "other"
+              ].map(item => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
               ))}
             </select>
 
-            <select value={read} onChange={event => {
-              setRead(event.target.value);
-              setPage(1);
-            }}>
+            <select
+              value={read}
+              onChange={event =>
+                resetPageAndSet(setRead, event.target.value)
+              }
+            >
               <option value="">All books</option>
               <option value="true">Read</option>
               <option value="false">Unread</option>
             </select>
 
-            <select value={sort} onChange={event => setSort(event.target.value)}>
-              <option value="title">Title</option> 
+            <input
+              placeholder="Filter by tag..."
+              value={tag}
+              onChange={event =>
+                resetPageAndSet(setTag, event.target.value)
+              }
+            />
+
+            <select
+              value={sort}
+              onChange={event =>
+                resetPageAndSet(setSort, event.target.value)
+              }
+            >
+              <option value="title">Title</option>
               <option value="year">Year</option>
               <option value="rating">Rating</option>
+              <option value="createdAt">Date added</option>
             </select>
 
-            <select value={order} onChange={event => setOrder(event.target.value)}>
+            <select
+              value={order}
+              onChange={event =>
+                resetPageAndSet(setOrder, event.target.value)
+              }
+            >
               <option value="asc">Ascending</option>
               <option value="desc">Descending</option>
             </select>
@@ -384,24 +482,43 @@ function App() {
                 <article className="book-card" key={book.id}>
                   <div className="book-top">
                     <span className="genre-tag">{book.genre}</span>
+
                     <span className={book.read ? "read-tag" : "unread-tag"}>
                       {book.read ? "Read" : "Unread"}
                     </span>
                   </div>
 
                   <h3>{book.title}</h3>
-                  <p className="author">{book.author?.name || "Unknown author"}</p>
+
+                  <p className="author">
+                    {book.author?.name || "Unknown author"}
+                  </p>
+
                   <p>Published: {book.year}</p>
                   <p>Rating: {book.rating ?? "Not rated"}</p>
+
+                  {book.tags?.length > 0 && (
+                    <p className="book-tags">
+                      Tags: {book.tags.join(", ")}
+                    </p>
+                  )}
 
                   <div className="book-actions">
                     <button onClick={() => toggleRead(book)}>
                       {book.read ? "Mark Unread" : "Mark Read"}
                     </button>
-                    <button className="secondary" onClick={() => startEdit(book)}>
+
+                    <button
+                      className="secondary"
+                      onClick={() => startEdit(book)}
+                    >
                       Edit
                     </button>
-                    <button className="danger" onClick={() => handleDelete(book.id)}>
+
+                    <button
+                      className="danger"
+                      onClick={() => handleDelete(book.id)}
+                    >
                       Delete
                     </button>
                   </div>
@@ -418,7 +535,9 @@ function App() {
               Previous
             </button>
 
-            <span>Page {page} of {totalPages}</span>
+            <span>
+              Page {page} of {totalPages}
+            </span>
 
             <button
               disabled={page >= totalPages}
