@@ -1,22 +1,11 @@
-
-import express from "express";
+﻿import express from "express";
 import Book from "../models/Book.js";
-import Author from "../models/Author.js";
 
 const router = express.Router();
 
-// GET /api/stats - Get library statistics
 router.get("/", async (req, res) => {
-  const [
-    totalBooks,
-    totalAuthors,
-    readBooks,
-    unreadBooks,
-    averageRating,
-    booksByGenre
-  ] = await Promise.all([
+  const [total, read, unread, ratingResult, genreResults] = await Promise.all([
     Book.countDocuments(),
-    Author.countDocuments(),
     Book.countDocuments({ read: true }),
     Book.countDocuments({ read: false }),
     Book.aggregate([
@@ -24,24 +13,18 @@ router.get("/", async (req, res) => {
       { $group: { _id: null, average: { $avg: "$rating" } } }
     ]),
     Book.aggregate([
-      {
-        $group: {
-          _id: "$genre",
-          count: { $sum: 1 }
-        }
-      },
-      { $sort: { count: -1 } }
+      { $group: { _id: "$genre", count: { $sum: 1 } } }
     ])
   ]);
 
-  res.json({
-    totalBooks,
-    totalAuthors,
-    readBooks,
-    unreadBooks,
-    averageRating: averageRating[0]?.average || 0,
-    booksByGenre
-  });
+  const averageRating = ratingResult.length
+    ? Number(ratingResult[0].average.toFixed(2))
+    : null;
+  const byGenre = Object.fromEntries(
+    genreResults.map(item => [item._id, item.count])
+  );
+
+  res.json({ total, read, unread, averageRating, byGenre });
 });
 
 export default router;

@@ -1,4 +1,4 @@
-
+﻿
 const API_URL = import.meta.env.VITE_API_URL;
 
 async function request(path, options = {}) {
@@ -24,8 +24,8 @@ async function request(path, options = {}) {
 }
 
 // Get all authors
-export function getAuthors() {
-  return request("/api/authors");
+export function getAuthors(options = {}) {
+  return request("/api/authors", options);
 }
 
 // Add a new author
@@ -35,3 +35,4 @@ export function createAuthor(author) {
     body: JSON.stringify(author)
   });
 }
+

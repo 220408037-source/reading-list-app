@@ -1,41 +1,36 @@
-
-import express from "express";
+﻿import express from "express";
 import mongoose from "mongoose";
 import Book from "../models/Book.js";
 import Author from "../models/Author.js";
 
 const router = express.Router();
+const allowedGenres = ["fiction", "non-fiction", "science", "history", "fantasy", "other"];
 
-// GET /api/books - Get books with filtering, sorting and pagination
+// GET /api/books - filter, search, sort and paginate books
 router.get("/", async (req, res) => {
+  for (const [key, value] of Object.entries(req.query)) {
+    if (Array.isArray(value)) {
+      return res.status(400).json({ error: `Query parameter '${key}' cannot be repeated` });
+    }
+  }
+
   const {
     author,
     genre,
     read,
-    search,
+    q,
     tag,
-    sort = "title",
+    sort = "id",
     order = "asc",
     page = 1,
-    limit = 10
+    limit = 50
   } = req.query;
 
   const filter = {};
 
-  const allowedGenres = [
-  "fiction",
-  "non-fiction",
-  "science",
-  "history",
-  "fantasy",
-  "other"
-];
-
-if (genre && !allowedGenres.includes(genre)) {
-  return res.status(400).json({
-    error: "Invalid genre"
-  });
-}
+  if (genre && !allowedGenres.includes(genre)) {
+    return res.status(400).json({ error: "Invalid genre" });
+  }
 
   if (author) {
     if (!mongoose.isValidObjectId(author)) {
@@ -55,18 +50,19 @@ if (genre && !allowedGenres.includes(genre)) {
 
   if (tag) filter.tags = tag.toLowerCase();
 
-  if (search) {
-  const matchingAuthors = await Author.find({
-    name: { $regex: search, $options: "i" }
-  }).select("_id");
+  if (q) {
+    const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const matchingAuthors = await Author.find({
+      name: { $regex: escapedQ, $options: "i" }
+    }).select("_id");
 
-  filter.$or = [
-    { title: { $regex: search, $options: "i" } },
-    { author: { $in: matchingAuthors.map(author => author._id) } }
-  ];
-}
+    filter.$or = [
+      { title: { $regex: escapedQ, $options: "i" } },
+      { author: { $in: matchingAuthors.map(item => item._id) } }
+    ];
+  }
 
-  const allowedSortFields = ["title", "year", "rating", "createdAt"];
+  const allowedSortFields = ["id", "title", "author", "year", "rating"];
   if (!allowedSortFields.includes(sort)) {
     return res.status(400).json({ error: "Invalid sort field" });
   }
@@ -77,29 +73,51 @@ if (genre && !allowedGenres.includes(genre)) {
 
   const pageNumber = Number(page);
   const pageSize = Number(limit);
-
   if (
     !Number.isInteger(pageNumber) ||
     !Number.isInteger(pageSize) ||
     pageNumber < 1 ||
     pageSize < 1 ||
-    pageSize > 100
+    pageSize > 50
   ) {
     return res.status(400).json({ error: "Invalid pagination values" });
   }
 
-  const sortOrder = order === "asc" ? 1 : -1;
+  const allBooks = await Book.find(filter).populate("author", "name born");
+  const sortedBooks = [...allBooks].sort((a, b) => {
+    let comparison = 0;
 
-  const [books, total] = await Promise.all([
-    Book.find(filter)
-      .populate("author", "name born")
-      .sort({ [sort]: sortOrder })
-      .skip((pageNumber - 1) * pageSize)
-      .limit(pageSize),
-    Book.countDocuments(filter)
-  ]);
+    // Books without a rating must stay last in either sort direction.
+    if (sort === "rating") {
+      if (a.rating == null && b.rating != null) return 1;
+      if (a.rating != null && b.rating == null) return -1;
+    }
 
-  res.set("X-Total-Count", total);
+    switch (sort) {
+      case "title":
+        comparison = a.title.localeCompare(b.title, "tr");
+        break;
+      case "author":
+        comparison = (a.author?.name || "").localeCompare(b.author?.name || "", "tr");
+        break;
+      case "year":
+        comparison = a.year - b.year;
+        break;
+      case "rating":
+        comparison = (a.rating ?? 0) - (b.rating ?? 0);
+        break;
+      case "id":
+        comparison = String(a._id).localeCompare(String(b._id));
+        break;
+    }
+
+    return order === "asc" ? comparison : -comparison;
+  });
+
+  const total = sortedBooks.length;
+  const books = sortedBooks.slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
+
+  res.set("X-Total-Count", String(total));
   res.json({
     data: books,
     pagination: {
@@ -111,114 +129,112 @@ if (genre && !allowedGenres.includes(genre)) {
   });
 });
 
-// GET /api/books/:id - Get one book
+// GET /api/books/:id - retrieve one book
 router.get("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ error: "Invalid book ID" });
   }
 
   const book = await Book.findById(req.params.id).populate("author");
-
-  if (!book) {
-    return res.status(404).json({ error: "Book not found" });
-  }
-
+  if (!book) return res.status(404).json({ error: "Book not found" });
   res.json(book);
 });
 
-// POST /api/books - Create a book
+// POST /api/books - create a book; never accept a client-supplied id
 router.post("/", async (req, res) => {
-  const authorExists = await Author.exists({ _id: req.body.author });
+  const body = req.body || {};
+  const { title, author, year, genre, read, rating, tags } = body;
 
+  if (!mongoose.isValidObjectId(author)) {
+    return res.status(400).json({ error: "Invalid author ID" });
+  }
+
+  const authorExists = await Author.exists({ _id: author });
   if (!authorExists) {
     return res.status(400).json({ error: "Author does not exist" });
   }
 
-  const book = await Book.create(req.body);
-  const populatedBook = await book.populate("author");
-
-  res.status(201).json(populatedBook);
+  const book = await Book.create({ title, author, year, genre, read, rating, tags });
+  await book.populate("author");
+  res.location("/api/books/" + book.id).status(201).json(book);
 });
 
-// PUT /api/books/:id - Update a book
+// PUT /api/books/:id - replace a book using a complete representation
 router.put("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ error: "Invalid book ID" });
   }
 
-  if (req.body.author) {
-    if (!mongoose.isValidObjectId(req.body.author)) {
-      return res.status(400).json({ error: "Invalid author ID" });
-    }
-
-    const authorExists = await Author.exists({ _id: req.body.author });
-
-    if (!authorExists) {
-      return res.status(400).json({ error: "Author does not exist" });
-    }
+  const body = req.body || {};
+  const requiredFields = ["title", "author", "year", "genre", "read"];
+  if (requiredFields.some(field => body[field] === undefined)) {
+    return res.status(400).json({ error: "PUT requires a complete book representation" });
   }
 
- const book = await Book.findById(req.params.id);
+  if (!mongoose.isValidObjectId(body.author)) {
+    return res.status(400).json({ error: "Invalid author ID" });
+  }
+  const authorExists = await Author.exists({ _id: body.author });
+  if (!authorExists) {
+    return res.status(400).json({ error: "Author does not exist" });
+  }
 
-if (!book) {
-  return res.status(404).json({ error: "Book not found" });
-}
+  const book = await Book.findById(req.params.id);
+  if (!book) return res.status(404).json({ error: "Book not found" });
 
-Object.assign(book, req.body);
+  book.set({
+    title: body.title,
+    author: body.author,
+    year: body.year,
+    genre: body.genre,
+    read: body.read,
+    rating: body.rating === undefined ? null : body.rating,
+    tags: body.tags === undefined ? [] : body.tags
+  });
 
-await book.save();
-
-await book.populate("author");
-
-res.json(book);
+  await book.save();
+  await book.populate("author");
+  res.json(book);
 });
 
-// PATCH /api/books/:id - Partially update a book
+// PATCH /api/books/:id - update only recognized fields that were sent
 router.patch("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ error: "Invalid book ID" });
   }
 
-  if (req.body.author) {
-    if (!mongoose.isValidObjectId(req.body.author)) {
+  const body = req.body || {};
+  if (body.author !== undefined) {
+    if (!mongoose.isValidObjectId(body.author)) {
       return res.status(400).json({ error: "Invalid author ID" });
     }
-
-    const authorExists = await Author.exists({
-      _id: req.body.author
-    });
-
+    const authorExists = await Author.exists({ _id: body.author });
     if (!authorExists) {
       return res.status(400).json({ error: "Author does not exist" });
     }
   }
 
   const book = await Book.findById(req.params.id);
+  if (!book) return res.status(404).json({ error: "Book not found" });
 
-  if (!book) {
-    return res.status(404).json({ error: "Book not found" });
+  const allowedFields = ["title", "author", "year", "genre", "read", "rating", "tags"];
+  for (const field of allowedFields) {
+    if (Object.hasOwn(body, field)) book.set(field, body[field]);
   }
-
-  Object.assign(book, req.body);
 
   await book.save();
   await book.populate("author");
-
   res.json(book);
 });
 
-// DELETE /api/books/:id - Delete a book
+// DELETE /api/books/:id - delete a book
 router.delete("/:id", async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ error: "Invalid book ID" });
   }
 
   const book = await Book.findByIdAndDelete(req.params.id);
-
-  if (!book) {
-    return res.status(404).json({ error: "Book not found" });
-  }
-
+  if (!book) return res.status(404).json({ error: "Book not found" });
   res.status(204).end();
 });
 

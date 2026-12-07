@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState } from "react";
 import {
   getBooks,
@@ -22,7 +22,7 @@ const emptyForm = {
   tags: ""
 };
 
-const LIMIT = 5;
+const LIMIT = 50;
 
 function App() {
   const [books, setBooks] = useState([]);
@@ -38,7 +38,7 @@ function App() {
   const [read, setRead] = useState("");
   const [tag, setTag] = useState("");
 
-  const [sort, setSort] = useState("title");
+  const [sort, setSort] = useState("id");
   const [order, setOrder] = useState("asc");
 
   const [page, setPage] = useState(1);
@@ -50,7 +50,7 @@ function App() {
   function buildParams(currentPage = page) {
     const params = new URLSearchParams();
 
-    if (search.trim()) params.set("search", search.trim());
+    if (search.trim()) params.set("q", search.trim());
     if (genre) params.set("genre", genre);
     if (read !== "") params.set("read", read);
     if (tag.trim()) params.set("tag", tag.trim().toLowerCase());
@@ -73,7 +73,7 @@ function App() {
       const [bookData, statsData, authorsData] = await Promise.all([
         getBooks(`?${params.toString()}`, { signal }),
         getStats({ signal }),
-        getAuthors()
+        getAuthors({ signal })
       ]);
 
       if (signal?.aborted) return;
@@ -245,7 +245,7 @@ function App() {
   return (
     <div className="app">
       <header className="header">
-        <div className="brand">📚 Reading List</div>
+        <div className="brand">Reading List</div>
         <p>Keep track of the books you love.</p>
       </header>
 
@@ -254,22 +254,22 @@ function App() {
           <section className="stats">
             <div className="stat-card">
               <span>Total Books</span>
-              <strong>{stats.totalBooks}</strong>
+              <strong>{stats.total}</strong>
             </div>
 
             <div className="stat-card">
               <span>Read</span>
-              <strong>{stats.readBooks}</strong>
+              <strong>{stats.read}</strong>
             </div>
 
             <div className="stat-card">
               <span>Unread</span>
-              <strong>{stats.unreadBooks}</strong>
+              <strong>{stats.unread}</strong>
             </div>
 
             <div className="stat-card">
               <span>Average Rating</span>
-              <strong>{stats.averageRating ?? "—"}</strong>
+              <strong>{stats.averageRating ?? "â€”"}</strong>
             </div>
           </section>
         )}
@@ -453,10 +453,12 @@ function App() {
                 resetPageAndSet(setSort, event.target.value)
               }
             >
+              <option value="id">ID</option>
               <option value="title">Title</option>
+              <option value="author">Author</option>
               <option value="year">Year</option>
               <option value="rating">Rating</option>
-              <option value="createdAt">Date added</option>
+              
             </select>
 
             <select
@@ -553,3 +555,4 @@ function App() {
 }
 
 export default App;
+
