@@ -1,4 +1,4 @@
-﻿# Reading List â€” Assignment 10
+# Reading List â€” Assignment 10
 
 ## Project overview
 
@@ -222,3 +222,236 @@ The main challenges were connecting React to a separate Express API, configuring
 Repository: https://github.com/220408037-source/reading-list-app
 
 The assignment requires at least 15 meaningful commits that show incremental development. The repository history should demonstrate real progress over time; artificial commits should not be created just to increase the count.
+
+### Browser Network Preflight Evidence
+
+The browser Network tab showed an OPTIONS preflight request before the PATCH request. The preflight response returned HTTP 204 No Content.
+
+The response headers included:
+- Access-Control-Allow-Origin: http://localhost:5173
+- Access-Control-Allow-Methods: GET, HEAD, PUT, PATCH, POST, DELETE
+- Access-Control-Allow-Headers: content-type
+
+This confirms that the configured frontend origin and API methods are allowed.
+
+## Actual API test evidence
+
+### 1. GET books with combined q and genre filters (expected 200)
+```http
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+X-Total-Count: 2
+Content-Type: application/json; charset=utf-8
+Content-Length: 646
+ETag: W/"286-Wr/3BhicYra9le+AF+9AHPnnMPs"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"data":[{"title":"1984","author":{"name":"George Orwell","born":1903,"id":"6b0df0ab413545753a2329fa"},"year":1949,"genre":"fiction","read":true,"rating":null,"tags":["classic","dystopia"],"createdAt":"2026-11-30T21:54:51.850Z","updatedAt":"2026-12-07T12:58:32.759Z","id":"6b0df0ab413545753a2329fe"},{"title":"Animal Farm","author":{"name":"George Orwell","born":1903,"id":"6b0df0ab413545753a2329fa"},"year":1945,"genre":"fiction","read":true,"rating":4,"tags":["politics"],"createdAt":"2026-11-30T21:54:51.850Z","updatedAt":"2026-11-30T21:54:51.850Z","id":"6b0df0ab413545753a2329ff"}],"pagination":{"total":2,"page":1,"limit":50,"totalPages":1}}
+```
+
+### 2. Statistics before a book change (expected 200)
+```http
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 115
+ETag: W/"73-Li9VzGNqrTHzCbxf/Hf29MheTRI"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"total":8,"read":5,"unread":3,"averageRating":4.5,"byGenre":{"fiction":4,"fantasy":2,"non-fiction":1,"science":1}}
+```
+
+### 3. Create a book (expected 201 and Location header)
+```http
+HTTP/1.1 201 Created
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Location: /api/books/6b16afef9e95b55336803683
+Content-Type: application/json; charset=utf-8
+Content-Length: 402
+ETag: W/"192-ZhcxCeZRSfS0kLVnA5rXFXjTL0A"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Assignment 10 Evidence 20261207-160903","author":{"name":"Agatha Christie","born":1890,"createdAt":"2026-11-30T21:54:51.566Z","updatedAt":"2026-11-30T21:54:51.566Z","id":"6b0df0ab413545753a2329fd"},"year":2025,"genre":"fiction","read":false,"rating":null,"tags":["evidence","test"],"createdAt":"2026-12-07T13:09:03.416Z","updatedAt":"2026-12-07T13:09:03.416Z","id":"6b16afef9e95b55336803683"}
+```
+
+### 4. GET one book (expected 200)
+```http
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 402
+ETag: W/"192-ZhcxCeZRSfS0kLVnA5rXFXjTL0A"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Assignment 10 Evidence 20261207-160903","author":{"name":"Agatha Christie","born":1890,"createdAt":"2026-11-30T21:54:51.566Z","updatedAt":"2026-11-30T21:54:51.566Z","id":"6b0df0ab413545753a2329fd"},"year":2025,"genre":"fiction","read":false,"rating":null,"tags":["evidence","test"],"createdAt":"2026-12-07T13:09:03.416Z","updatedAt":"2026-12-07T13:09:03.416Z","id":"6b16afef9e95b55336803683"}
+```
+
+### 5. Invalid book body (expected 400)
+```http
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 133
+ETag: W/"85-5kVHX33WOJJSYOPqHqBPlDXc7Xw"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Book validation failed: title: Book title is required, year: Path `year` (500) is less than minimum allowed value (1000)."}
+```
+
+### 6. Repeated genre query parameter (expected 400)
+```http
+HTTP/1.1 400 Bad Request
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 54
+ETag: W/"36-9SEUpnUx1GLF+4knO8j4ESs0EvU"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Query parameter 'genre' cannot be repeated"}
+```
+
+### 7. Missing book ID (expected 404)
+```http
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 26
+ETag: W/"1a-9K7Ys+5Z9m3qczPTmMk82VGBL7g"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Book not found"}
+```
+
+### 8. Duplicate book (expected 409)
+```http
+HTTP/1.1 409 Conflict
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 28
+ETag: W/"1c-kXZjNa8aM+CWPGL2ZO6eFbHWX4c"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Duplicate record"}
+```
+
+### 9. PUT complete book update (expected 200)
+```http
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 409
+ETag: W/"199-ICF4c5QrYLOCoSA2E+EmmVYiL80"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Assignment 10 Evidence 20261207-160903 Updated","author":{"name":"Agatha Christie","born":1890,"createdAt":"2026-11-30T21:54:51.566Z","updatedAt":"2026-11-30T21:54:51.566Z","id":"6b0df0ab413545753a2329fd"},"year":2025,"genre":"fiction","read":false,"rating":null,"tags":["evidence","put"],"createdAt":"2026-12-07T13:09:03.416Z","updatedAt":"2026-12-07T13:09:03.811Z","id":"6b16afef9e95b55336803683"}
+```
+
+### 10. PATCH selected book fields (expected 200)
+```http
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 405
+ETag: W/"195-O4icWa4BVYTVS6sR6nkps+N+G+c"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"title":"Assignment 10 Evidence 20261207-160903 Updated","author":{"name":"Agatha Christie","born":1890,"createdAt":"2026-11-30T21:54:51.566Z","updatedAt":"2026-11-30T21:54:51.566Z","id":"6b0df0ab413545753a2329fd"},"year":2025,"genre":"fiction","read":true,"rating":5,"tags":["evidence","put"],"createdAt":"2026-12-07T13:09:03.416Z","updatedAt":"2026-12-07T13:09:03.880Z","id":"6b16afef9e95b55336803683"}
+```
+
+### 11. Statistics after a book change (expected 200)
+```http
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 115
+ETag: W/"73-AasTgl+kQaLXbaOtwCdmjkmE5ds"
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"total":9,"read":6,"unread":3,"averageRating":4.6,"byGenre":{"fiction":5,"fantasy":2,"non-fiction":1,"science":1}}
+```
+
+### 12a. Delete evidence book (expected 204 with empty body)
+```http
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Date: Mon, 07 Dec 2026 13:09:03 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+```
+
+### 12b. Repeat delete for the same ID (expected 404)
+```http
+HTTP/1.1 404 Not Found
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin
+Content-Type: application/json; charset=utf-8
+Content-Length: 26
+ETag: W/"1a-9K7Ys+5Z9m3qczPTmMk82VGBL7g"
+Date: Mon, 07 Dec 2026 13:09:04 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"error":"Book not found"}
+```
+
+### 13. CORS OPTIONS preflight (expected 204)
+```http
+HTTP/1.1 204 No Content
+X-Powered-By: Express
+Access-Control-Allow-Origin: http://localhost:5173
+Vary: Origin, Access-Control-Request-Headers
+Access-Control-Allow-Methods: GET,HEAD,PUT,PATCH,POST,DELETE
+Access-Control-Allow-Headers: content-type
+Content-Length: 0
+Date: Mon, 07 Dec 2026 13:09:04 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+```
+
